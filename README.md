@@ -1,0 +1,89 @@
+# conveyor-sorting-plc-fsm
+
+**Project name**: `conveyor-sorting-plc-fsm`
+**Domain focus**: Industrial automation, PLC programming, sensor-based sorting logic.
+
+A height-based conveyor sorting system implemented as a real PLC program
+(Siemens TIA Portal, SCL) and simulated in PLCSIM, with a WinCC HMI screen
+for manual override and live status monitoring. This is a from-scratch PLC
+rebuild of an earlier Python finite-state-machine simulation of the same
+sorting logic.
+
+---
+
+### What the system does
+
+A part travels down a conveyor past two height sensors, gets classified
+into one of three categories (short / medium / tall), continues to a
+sorter station, and is pushed off the conveyor into the matching bin
+(A / B / C) by a pneumatic-style pusher.
+
+The control logic is a finite state machine with four states:
+
+- **IDLE** — conveyor running, waiting for a part, classifying it the
+  instant it passes the height sensors
+- **TRANSPORT_TO_BIN** — part travels to the sorter position
+- **SORT_ACTION** — the correct pusher fires for a fixed dwell time
+- **FAULT** — triggered by e-stop or a full target bin; requires a
+  manual reset
+
+---
+
+### Why this matters in industrial automation
+
+Real sorting/packaging lines run exactly this pattern: sensor-driven
+classification, a state machine coordinating actuators, and a HMI layer
+for operators to intervene without touching the PLC program itself.
+Building it end-to-end — PLC logic, simulation, and HMI — demonstrates
+the full automation engineering loop, not just the control algorithm.
+
+---
+
+### Project structure
+
+- `conveyor_sort_fsm.scl` — SCL source for the `FB_ConveyorSortFSM`
+  function block. Import via TIA Portal's **External Source Files**
+  feature (no Openness/VCI license required).
+- `tags_reference.md` — PLC I/O tag table and WinCC HMI tag list to
+  create before importing the source.
+- `README.md` — this file.
+
+---
+
+### How to bring this into TIA Portal
+
+1. Create a new project, add your CPU (S7-1200 or S7-1500 — either
+   works with this logic), and build the tag table from
+   `tags_reference.md`.
+2. Right-click the PLC → **External Source Files** → **Add new
+   external file** → select `conveyor_sort_fsm.scl`.
+3. Right-click the file → **Generate blocks from source**. This
+   creates `FB_ConveyorSortFSM` in your Program Blocks folder.
+4. Call the FB once per cycle from OB1 (Main), wiring each
+   `VAR_INPUT`/`VAR_OUTPUT` parameter to the tags from the reference
+   table.
+5. Compile, download to PLCSIM, and force the input tags to step
+   through a part's journey (PartPresent → HeightLow/High →
+   PartAtSorter) to watch the state machine run.
+
+---
+
+### WinCC HMI
+
+Add a single screen with:
+- An Auto/Manual toggle bound to `ManualMode`
+- Three manual jog buttons (`ManualPusherA/B/C`) plus a conveyor jog
+  button, all only meaningful when in Manual mode
+- A "Reset Fault" button bound to `ManualReset`
+- Status indicators bound to `ReadyLamp` / `FaultLamp`
+- Numeric displays for `PartCountA/B/C`
+
+---
+
+### Portfolio highlights
+
+- Real IEC 61131-3 SCL, not just a software simulation of the logic
+- Manual/Auto override pattern — a common real-world HMI requirement,
+  not present in the original Python version
+- Fault handling tied to physical conditions (e-stop, full bin), with
+  a deliberate manual-reset requirement rather than auto-clearing

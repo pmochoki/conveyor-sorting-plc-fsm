@@ -1,0 +1,159 @@
+FUNCTION_BLOCK "FB_ConveyorSortFSM"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+
+(*
+  Conveyor Sorting Automation - Finite State Machine
+  ----------------------------------------------------
+  Sorts parts into 3 bins (A/B/C) based on height, using two
+  through-beam height sensors and a position sensor at the sorter.
+
+  States:
+    0 = IDLE              conveyor running, waiting for a part
+    1 = TRANSPORT_TO_BIN  part classified, travelling to sorter position
+    2 = SORT_ACTION        pusher actuated to divert part into target bin
+    3 = FAULT              e-stop, bin full, or manual fault condition
+
+  Manual mode (HMI override):
+    When ManualMode = TRUE, the conveyor motor and pushers are driven
+    directly from HMI buttons and the FSM is paused. This is the hook
+    point for the WinCC manual override screen.
+*)
+
+VAR_INPUT
+    PartPresent      : Bool;   // entry photoelectric sensor
+    HeightLow        : Bool;   // low beam broken -> part taller than threshold 1
+    HeightHigh       : Bool;   // high beam broken -> part taller than threshold 2
+    PartAtSorter      : Bool;   // part has reached the sorter/pusher station
+    BinAFull          : Bool;
+    BinBFull          : Bool;
+    BinCFull          : Bool;
+    EStop             : Bool;   // TRUE = stop pressed (normally-closed wiring inverted upstream)
+    ManualReset       : Bool;   // momentary button to clear a fault
+    ManualMode        : Bool;   // TRUE = HMI manual override active
+    ManualConveyor    : Bool;   // HMI jog: conveyor motor
+    ManualPusherA     : Bool;   // HMI jog: pusher A
+    ManualPusherB     : Bool;   // HMI jog: pusher B
+    ManualPusherC     : Bool;   // HMI jog: pusher C
+END_VAR
+
+VAR_OUTPUT
+    ConveyorMotor : Bool;
+    PusherA       : Bool;
+    PusherB       : Bool;
+    PusherC       : Bool;
+    FaultLamp     : Bool;
+    ReadyLamp     : Bool;
+    StateOut      : Int;   // mirrors #State, for HMI status display
+    PartCountA    : Int;
+    PartCountB    : Int;
+    PartCountC    : Int;
+END_VAR
+
+VAR
+    State      : Int := 0;   // persists between calls (static FB memory)
+    TargetBin  : Int := 0;   // 1=A, 2=B, 3=C, latched at classification
+    TonPush    : TON;        // pusher dwell timer
+END_VAR
+
+BEGIN
+
+    IF #ManualMode THEN
+        // ---------------- MANUAL OVERRIDE (HMI) ----------------
+        #ConveyorMotor := #ManualConveyor;
+        #PusherA := #ManualPusherA;
+        #PusherB := #ManualPusherB;
+        #PusherC := #ManualPusherC;
+        #ReadyLamp := FALSE;
+        #FaultLamp := FALSE;
+        #TonPush(IN := FALSE, PT := T#300MS);  // keep timer reset while manual
+
+    ELSE
+        // ------------------- AUTOMATIC FSM ----------------------
+        CASE #State OF
+
+            0:  // IDLE
+                #ConveyorMotor := TRUE;
+                #ReadyLamp := TRUE;
+                #FaultLamp := FALSE;
+                #PusherA := FALSE;
+                #PusherB := FALSE;
+                #PusherC := FALSE;
+
+                IF #PartPresent THEN
+                    // Classify once, while the part is at the sensor pair
+                    IF #HeightHigh THEN
+                        #TargetBin := 3;   // tall  -> bin C
+                    ELSIF #HeightLow THEN
+                        #TargetBin := 2;   // medium -> bin B
+                    ELSE
+                        #TargetBin := 1;   // short -> bin A
+                    END_IF;
+                    #State := 1;
+                END_IF;
+
+            1:  // TRANSPORT_TO_BIN
+                #ConveyorMotor := TRUE;
+                #ReadyLamp := FALSE;
+
+                IF #PartAtSorter THEN
+                    // Refuse to push into a full bin -> fault instead
+                    IF (#TargetBin = 1 AND #BinAFull) OR
+                       (#TargetBin = 2 AND #BinBFull) OR
+                       (#TargetBin = 3 AND #BinCFull) THEN
+                        #State := 3;
+                    ELSE
+                        #State := 2;
+                    END_IF;
+                END_IF;
+
+            2:  // SORT_ACTION
+                #ConveyorMotor := TRUE;
+
+                CASE #TargetBin OF
+                    1: #PusherA := TRUE;
+                    2: #PusherB := TRUE;
+                    3: #PusherC := TRUE;
+                END_CASE;
+
+                #TonPush(IN := TRUE, PT := T#300MS);
+
+                IF #TonPush.Q THEN
+                    #PusherA := FALSE;
+                    #PusherB := FALSE;
+                    #PusherC := FALSE;
+                    #TonPush(IN := FALSE, PT := T#300MS);
+
+                    CASE #TargetBin OF
+                        1: #PartCountA := #PartCountA + 1;
+                        2: #PartCountB := #PartCountB + 1;
+                        3: #PartCountC := #PartCountC + 1;
+                    END_CASE;
+
+                    #State := 0;
+                END_IF;
+
+            3:  // FAULT
+                #ConveyorMotor := FALSE;
+                #PusherA := FALSE;
+                #PusherB := FALSE;
+                #PusherC := FALSE;
+                #ReadyLamp := FALSE;
+                #FaultLamp := TRUE;
+
+                IF NOT #EStop AND #ManualReset THEN
+                    #State := 0;
+                END_IF;
+
+        END_CASE;
+
+        // E-stop overrides every automatic state immediately
+        IF #EStop THEN
+            #State := 3;
+        END_IF;
+
+    END_IF;
+
+    #StateOut := #State;
+
+END_FUNCTION_BLOCK
