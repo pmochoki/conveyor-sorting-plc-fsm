@@ -140,6 +140,7 @@ BEGIN
                 #PusherC := FALSE;
                 #ReadyLamp := FALSE;
                 #FaultLamp := TRUE;
+                #TonPush(IN := FALSE, PT := T#300MS);  // clear any timer left running from an interrupted sort
 
                 IF NOT #EStop AND #ManualReset THEN
                     #State := 0;
