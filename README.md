@@ -46,7 +46,32 @@ the full automation engineering loop, not just the control algorithm.
   feature (no Openness/VCI license required).
 - `tags_reference.md` — PLC I/O tag table and WinCC HMI tag list to
   create before importing the source.
+- `fsm_logic_check.py` — standalone Python mirror of the FSM's decision
+  logic (classification thresholds + dwell timing only). **Not a PLC
+  simulator or a substitute for PLCSIM** — it exists so the logic can be
+  sanity-checked without opening TIA Portal every time. See "Status"
+  below for what it does and doesn't prove.
 - `README.md` — this file.
+
+---
+
+### Status
+
+- **Logic validated** (Python mirror, `fsm_logic_check.py`): classification
+  thresholds, all four state transitions, fault-on-full-bin, and
+  manual-reset recovery all behave correctly across a multi-part run.
+- **Bug found and fixed**: the `TonPush` timer instance wasn't reset when
+  the FSM entered `FAULT` mid-sort. If a fault interrupted `SORT_ACTION`,
+  the timer kept counting in the background; after reset, the *next*
+  part's pusher dwell could be truncated instead of running the full
+  300 ms. Fixed by resetting `TonPush(IN := FALSE, ...)` on `FAULT` entry,
+  same pattern already used for Manual mode. Regression-tested in the
+  Python mirror.
+- **Not yet done**: real import into TIA Portal, compile, and PLCSIM
+  run. TIA Portal is Windows-only software with no Linux/macOS build, so
+  this step happens on separate hardware/VM access. This README will be
+  updated with real PLCSIM behavior once that step is complete — nothing
+  here claims PLCSIM output that hasn't actually been produced.
 
 ---
 
